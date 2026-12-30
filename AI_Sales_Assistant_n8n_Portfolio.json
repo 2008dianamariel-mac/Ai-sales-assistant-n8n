@@ -1,0 +1,979 @@
+{
+  "name": "AI Sales Assistant and Lead Capture (ManyChat, n8n, Odoo)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "[WEBHOOK PATH]",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "5a818f28-b4f7-4765-b870-4b4f7a80709a",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        1024,
+        -496
+      ],
+      "webhookId": "[WEBHOOK ID]"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.body.message }}",
+        "options": {
+          "systemMessage": "[AI AGENT PROMPT]"
+        }
+      },
+      "id": "e50e363a-3d81-4316-8709-eeb1622662cf",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1248,
+        -496
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4o-mini"
+        },
+        "builtInTools": {},
+        "options": {
+          "textFormat": {
+            "textOptions": {
+              "type": "text"
+            }
+          },
+          "temperature": 0.2
+        }
+      },
+      "id": "80966e73-7697-4af4-945e-df8ba2a79261",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        1264,
+        -272
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "[CREDENTIAL ID]",
+          "name": "[CREDENTIAL NAME]"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Webhook').item.json.body.user_id }}",
+        "contextWindowLength": 10
+      },
+      "id": "552c056a-78f3-4da7-891a-255dd89365b8",
+      "name": "Simple Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        1392,
+        -272
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rawText = $('AI Agent').first().json.output;\n\nconst parts = rawText.split('INTENT:');\nconst respuestaCliente = parts[0].trim();\n\nlet intencion = 'ventas';\nlet nombre = '';\nlet telefono = '';\nlet modelo = '';\n\nif (parts[1]) {\n  const metaData = parts[1];\n  \n  if (metaData.includes('soporte')) intencion = 'soporte';\n  if (metaData.includes('lead')) intencion = 'lead_capturado';\n\n  const nameMatch = metaData.match(/NAME:\\s*([^|\\n]+)/);\n  const phoneMatch = metaData.match(/PHONE:\\s*([^|\\n]+)/);\n  const modelMatch = metaData.match(/MODEL:\\s*([^|\\n]+)/);\n\n  if (nameMatch && nameMatch[1].trim() !== 'N/A') nombre = nameMatch[1].trim();\n  if (phoneMatch && phoneMatch[1].trim() !== 'N/A') telefono = phoneMatch[1].trim();\n  if (modelMatch && modelMatch[1].trim() !== 'N/A') modelo = modelMatch[1].trim();\n}\n\n// Fallback de Nombre usando Webhook si la IA no lo extrajo\nif (!nombre) {\n  const fname = $('Webhook').item.json.body.first_name || '';\n  const lname = $('Webhook').item.json.body.last_name || '';\n  const fallback = (fname + ' ' + lname).trim();\n  if (fallback) nombre = fallback;\n}\n\n// Fallback de Modelo si el cliente dejó sus datos pero el modelo vino en N/A\nif (!modelo && (telefono || nombre)) {\n  modelo = 'Interes General'; // Asegura que no sea string vacío para no frenar la oportunidad\n}\n\nreturn {\n  respuesta: respuestaCliente,\n  intencion: intencion,\n  nombre: nombre,\n  telefono: telefono,\n  modelo: modelo\n};"
+      },
+      "id": "f526b7c4-c83f-4c3e-8790-44943753c720",
+      "name": "Code in JavaScript",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        -496
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Code in JavaScript').item.json.intencion }}",
+                    "rightValue": "lead_capturado",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "20d120a7-f468-4274-a813-1cf03942bef2"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "ee0f51ed-4baa-4baf-a1bc-a9a358f52905",
+                    "leftValue": "={{ $('Code in JavaScript').item.json.intencion }}",
+                    "rightValue": "soporte",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "eeb3b569-5234-41d5-9b36-56f0d39b4f78",
+      "name": "Switch",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        4608,
+        -496
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"response\": {{ JSON.stringify($('Code in JavaScript').item.json.respuesta) }}\n}",
+        "options": {}
+      },
+      "id": "d4070e65-8564-4c1c-b28a-1204a5df615b",
+      "name": "Respond to Webhook1",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        4880,
+        -480
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Odoo - Config').item.json.odoo_url }}/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"jsonrpc\": \"2.0\",\n  \"method\": \"call\",\n  \"params\": {\n    \"service\": \"common\",\n    \"method\": \"login\",\n    \"args\": [\n      \"{{ $('Odoo - Config').item.json.odoo_db }}\",\n      \"{{ $('Odoo - Config').item.json.odoo_user }}\",\n      \"{{ $('Odoo - Config').item.json.odoo_api_key }}\"\n    ]\n  },\n  \"id\": 1\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2048,
+        -496
+      ],
+      "id": "0790df8f-9e60-477c-8cfd-2ad4ec591762",
+      "name": "Odoo - Autenticar",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Odoo - Config').item.json.odoo_url }}/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"jsonrpc\": \"2.0\",\n  \"method\": \"call\",\n  \"params\": {\n    \"service\": \"object\",\n    \"method\": \"execute_kw\",\n    \"args\": [\n      \"{{ $('Odoo - Config').item.json.odoo_db }}\",\n      {{ $('Odoo - Autenticar').item.json.result }},\n      \"{{ $('Odoo - Config').item.json.odoo_api_key }}\",\n      \"crm.lead\",\n      \"search_read\",\n      [[\n        [\"x_manychat_id\", \"=\", {{ Number($('Webhook').item.json.body.user_id) }}],\n        [\"company_id\", \"=\", [COMPANY ID]]\n      ]],\n      {\"fields\": [\"id\", \"contact_name\", \"phone\", \"x_modelo_interes\", \"x_converted\"]}\n    ]\n  },\n  \"id\": 2\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2272,
+        -496
+      ],
+      "id": "b51fabe1-a5c6-4570-84af-aa0e9766d801",
+      "name": "Odoo - Buscar lead",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const nuevo = {\n  nombre: $('Code in JavaScript').item.json.nombre,\n  telefono: $('Code in JavaScript').item.json.telefono,\n  modelo: $('Code in JavaScript').item.json.modelo\n};\n\nconst resultados = $('Odoo - Buscar lead').item.json.result || [];\nconst existente = resultados.length ? resultados[0] : null;\n\nfunction elegir(valorNuevo, valorActual) {\n  if (valorNuevo && valorNuevo.trim() !== '') return valorNuevo.trim();\n  return valorActual || '';\n}\n\nreturn {\n  odoo_id: existente ? existente.id : null,\n  es_nuevo: !existente,\n  nombre: elegir(nuevo.nombre, existente ? existente.contact_name : ''),\n  telefono: elegir(nuevo.telefono, existente ? existente.phone : ''),\n  modelo: elegir(nuevo.modelo, existente ? existente.x_modelo_interes : ''),\n  convertido: existente ? (String(existente.x_converted).toLowerCase() === 'true') : false,\n  uid: $('Odoo - Autenticar').item.json.result\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2496,
+        -496
+      ],
+      "id": "018471f9-11b1-4db4-a1eb-4a2ac94e50a7",
+      "name": "Merge determinístico"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "59890011-7200-4690-bfe7-4d457aded0ef",
+              "leftValue": "={{ $json.es_nuevo }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2720,
+        -496
+      ],
+      "id": "81c47563-1708-427a-8672-bf81d15e9c8b",
+      "name": "¿Es lead nuevo?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Odoo - Config').item.json.odoo_url }}/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"jsonrpc\": \"2.0\",\n  \"method\": \"call\",\n  \"params\": {\n    \"service\": \"object\",\n    \"method\": \"execute_kw\",\n    \"args\": [\n      \"{{ $('Odoo - Config').item.json.odoo_db }}\",\n      {{ $json.uid }},\n      \"{{ $('Odoo - Config').item.json.odoo_api_key }}\",\n      \"crm.lead\",\n      \"create\",\n      [{\n        \"name\": \"IG Lead [COMPANY NAME] - {{ $json.modelo || 'Interes general' }}\",\n        \"contact_name\": \"{{ $json.nombre }}\",\n        \"phone\": \"{{ $json.telefono }}\",\n        \"x_modelo_interes\": \"{{ $json.modelo }}\",\n        \"x_manychat_id\": {{ Number($('Webhook').item.json.body.user_id) }},\n        \"x_converted\": \"false\",\n        \"type\": \"lead\",\n        \"company_id\": [COMPANY ID]\n      }]\n    ]\n  },\n  \"id\": 3\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2944,
+        -592
+      ],
+      "id": "c7d02921-f8b9-41c0-80d0-435cef43539e",
+      "name": "Odoo - Crear Lead",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9a55fc91-ef08-4270-8d12-eab0a131ffdf",
+              "name": "odoo_id",
+              "value": "={{ $json.result }}",
+              "type": "string"
+            },
+            {
+              "id": "fe9bd2b9-500b-4e02-95c7-de131611023b",
+              "name": "nombre",
+              "value": "={{ $('Merge determinístico').item.json.nombre }}",
+              "type": "string"
+            },
+            {
+              "id": "11d7aa60-c4a0-4013-ba2f-9a004e492abd",
+              "name": "telefono",
+              "value": "={{ $('Merge determinístico').item.json.telefono }}",
+              "type": "string"
+            },
+            {
+              "id": "180ab6c5-6832-44f3-95b6-8ac7ec34aaa1",
+              "name": "modelo",
+              "value": "={{ $('Merge determinístico').item.json.modelo }}",
+              "type": "string"
+            },
+            {
+              "id": "5a2ca027-07c4-4327-b5cf-195960005f84",
+              "name": "convertido",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        3168,
+        -592
+      ],
+      "id": "caf9c003-dba0-4887-b6d8-ea2b1fd1c198",
+      "name": "Normalizar - nuevo"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Odoo - Config').item.json.odoo_url }}/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"jsonrpc\": \"2.0\",\n  \"method\": \"call\",\n  \"params\": {\n    \"service\": \"object\",\n    \"method\": \"execute_kw\",\n    \"args\": [\n      \"{{ $('Odoo - Config').item.json.odoo_db }}\",\n      {{ $json.uid }},\n      \"{{ $('Odoo - Config').item.json.odoo_api_key }}\",\n      \"crm.lead\",\n      \"write\",\n      [[{{ $json.odoo_id }}], {\n        \"contact_name\": \"{{ $json.nombre }}\",\n        \"phone\": \"{{ $json.telefono }}\",\n        \"x_modelo_interes\": \"{{ $json.modelo }}\"\n      }]\n    ]\n  },\n  \"id\": 4\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2944,
+        -400
+      ],
+      "id": "7a26f21b-e8d8-4dbb-a7a1-e36630b6d296",
+      "name": "Odoo - Actualizar Lead",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3392,
+        -496
+      ],
+      "id": "5754cd17-d0fa-4966-a59f-eef7fb7acc3f",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "e9fe4b46-cfd6-436e-a4e9-28dd923ecf6c",
+              "leftValue": "={{ $json.nombre }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "c15daa79-1a4a-4047-92d8-b803762f8884",
+              "leftValue": "={{ $json.telefono }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "3d4f9c43-1dfc-4499-8aab-49ce1fa64f65",
+              "leftValue": "={{ $json.modelo }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "36784812-576c-427f-a5db-7db8b7c9469c",
+              "leftValue": "={{ $json.convertido }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3584,
+        -496
+      ],
+      "id": "823045d4-8833-4c6a-b09c-3d74ca4bce3a",
+      "name": "¿Completo y no convertido?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Odoo - Config').item.json.odoo_url }}/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"jsonrpc\": \"2.0\",\n  \"method\": \"call\",\n  \"params\": {\n    \"service\": \"object\",\n    \"method\": \"execute_kw\",\n    \"args\": [\n      \"{{ $('Odoo - Config').item.json.odoo_db }}\",\n      {{ $('Odoo - Autenticar').item.json.result }},\n      \"{{ $('Odoo - Config').item.json.odoo_api_key }}\",\n      \"crm.lead\",\n      \"write\",\n      [[{{ $('Merge').item.json.odoo_id }}], {\n        \"type\": \"opportunity\",\n        \"stage_id\": [STAGE ID],\n        \"x_converted\": \"true\",\n        \"user_id\": [USER ID],\n        \"x_vendedor\": \"{{ $('Elegir Vendedor').item.json.vendedor_asignado }}\"\n      }]\n    ]\n  },\n  \"id\": 5\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        4224,
+        -576
+      ],
+      "id": "9ad0d322-ef71-477e-a21a-5958e5f78b6b",
+      "name": "Odoo - Convertir a Oportunidad",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1a163881-dc6c-4833-8b71-199adc7df6ca",
+              "name": "odoo_id",
+              "value": "={{ $('Merge determinístico').item.json.odoo_id }}",
+              "type": "string"
+            },
+            {
+              "id": "9b17289a-de2d-4f32-94dd-d6c831b892f4",
+              "name": "nombre",
+              "value": "={{ $('Merge determinístico').item.json.nombre }}",
+              "type": "string"
+            },
+            {
+              "id": "953549a1-5c0c-4384-b9b6-95198a587713",
+              "name": "telefono",
+              "value": "={{ $('Merge determinístico').item.json.telefono }}",
+              "type": "string"
+            },
+            {
+              "id": "765593ab-325a-465e-8091-eb49c51b86d1",
+              "name": "modelo",
+              "value": "={{ $('Merge determinístico').item.json.modelo }}",
+              "type": "string"
+            },
+            {
+              "id": "826b192c-4bec-4fe9-8324-51931d32610d",
+              "name": "convertido",
+              "value": "={{ $('Merge determinístico').item.json.convertido }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        3168,
+        -400
+      ],
+      "id": "63aafd8f-eee1-4235-89f6-17315f7c902f",
+      "name": "Normalizar - actualizado"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Odoo - Config').item.json.odoo_url }}/jsonrpc",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"jsonrpc\": \"2.0\",\n  \"method\": \"call\",\n  \"params\": {\n    \"service\": \"object\",\n    \"method\": \"execute_kw\",\n    \"args\": [\n      \"{{ $('Odoo - Config').item.json.odoo_db }}\",\n      {{ $('Odoo - Autenticar').item.json.result }},\n      \"{{ $('Odoo - Config').item.json.odoo_api_key }}\",\n      \"crm.lead\",\n      \"read_group\",\n      [\n        [[\"type\", \"=\", \"opportunity\"], [\"company_id\", \"=\", [COMPANY ID]], [\"active\", \"in\", [true, false]]],\n        [\"x_vendedor\"],\n        [\"x_vendedor\"]\n      ]\n    ]\n  },\n  \"id\": 6\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3824,
+        -576
+      ],
+      "id": "78120bbe-560b-40dd-a508-701d1b8f3627",
+      "name": "Odoo - Contar Asignaciones"
+    },
+    {
+      "parameters": {
+        "jsCode": "const orden = ['[SALESPERSON 1]', '[SALESPERSON 2]', '[SALESPERSON 3]', '[SALESPERSON 4]', '[SALESPERSON 5]'];\n\nconst resultados = $('Odoo - Contar Asignaciones').item.json.result || [];\n\nconst conteos = {};\norden.forEach(v => conteos[v] = 0);\n\nresultados.forEach(r => {\n  const nombre = r.x_vendedor;\n  const cantidad = r.x_vendedor_count !== undefined ? r.x_vendedor_count : r.__count;\n  if (nombre && conteos.hasOwnProperty(nombre)) {\n    conteos[nombre] = cantidad;\n  }\n});\n\nlet elegido = orden[0];\nlet menorCantidad = conteos[elegido];\n\nfor (const vendedor of orden) {\n  if (conteos[vendedor] < menorCantidad) {\n    menorCantidad = conteos[vendedor];\n    elegido = vendedor;\n  }\n}\n\nreturn {\n  ...$json,\n  vendedor_asignado: elegido\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4032,
+        -576
+      ],
+      "id": "04d84e8c-23e7-4dbd-a92e-57a0f14114da",
+      "name": "Elegir Vendedor"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "[GOOGLE SHEET ID]",
+          "mode": "list",
+          "cachedResultName": "[GOOGLE SHEET NAME]",
+          "cachedResultUrl": "[GOOGLE SHEET URL]"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "[SHEET TAB ID]",
+          "mode": "list",
+          "cachedResultName": "[SHEET TAB NAME]",
+          "cachedResultUrl": "[SHEET TAB URL]"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Nombre": "={{ $json.nombre }}",
+            "Número de teléfono": "={{ $json.telefono }}",
+            "¿Que producto desea financiar?": "={{ $json.modelo }}",
+            "Usuario": "={{ $('Webhook').item.json.body.username }}",
+            "Fecha de Interacción": "={{ $now.toFormat('dd/MM/yyyy HH:mm') }}"
+          },
+          "matchingColumns": [
+            "Usuario"
+          ],
+          "schema": [
+            {
+              "id": "Usuario",
+              "displayName": "Usuario",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Nombre",
+              "displayName": "Nombre",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Número de teléfono",
+              "displayName": "Número de teléfono",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "¿Que producto desea financiar?",
+              "displayName": "¿Que producto desea financiar?",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Fecha de Interacción",
+              "displayName": "Fecha de Interacción",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Vendedor Asignado",
+              "displayName": "Vendedor Asignado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Fecha de Contactado",
+              "displayName": "Fecha de Contactado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Venta (SI/NO)",
+              "displayName": "Venta (SI/NO)",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "FeedBack",
+              "displayName": "FeedBack",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        4416,
+        -480
+      ],
+      "id": "5fc3a07d-1ce5-49c2-8e19-789552f5756a",
+      "name": "Append or update row in sheet",
+      "notesInFlow": false,
+      "alwaysOutputData": false,
+      "executeOnce": false,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "[CREDENTIAL ID]",
+          "name": "[CREDENTIAL NAME]"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "858a9571-1b11-4e39-a846-12f3887eb94a",
+              "name": "odoo_url",
+              "value": "[ODOO URL]",
+              "type": "string"
+            },
+            {
+              "id": "a2201efc-e717-479c-aefa-19cfbfefae6e",
+              "name": "odoo_db",
+              "value": "[ODOO DATABASE]",
+              "type": "string"
+            },
+            {
+              "id": "bf48a691-aeb9-43ce-9602-f8fa9b8847da",
+              "name": "odoo_user",
+              "value": "[ODOO USER]",
+              "type": "string"
+            },
+            {
+              "id": "ee5184a7-5afa-4294-9979-e2f19b32325e",
+              "name": "odoo_api_key",
+              "value": "[ODOO API KEY]",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1824,
+        -496
+      ],
+      "id": "691615b7-d83c-441e-97d8-8ba68ab6b25d",
+      "name": "Odoo - Config"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Webhook1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Webhook1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Autenticar": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Buscar lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Buscar lead": {
+      "main": [
+        [
+          {
+            "node": "Merge determinístico",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge determinístico": {
+      "main": [
+        [
+          {
+            "node": "¿Es lead nuevo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Es lead nuevo?": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Crear Lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Odoo - Actualizar Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Crear Lead": {
+      "main": [
+        [
+          {
+            "node": "Normalizar - nuevo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar - nuevo": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Actualizar Lead": {
+      "main": [
+        [
+          {
+            "node": "Normalizar - actualizado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "¿Completo y no convertido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Completo y no convertido?": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Contar Asignaciones",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Append or update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Convertir a Oportunidad": {
+      "main": [
+        [
+          {
+            "node": "Append or update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar - actualizado": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Odoo - Contar Asignaciones": {
+      "main": [
+        [
+          {
+            "node": "Elegir Vendedor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Elegir Vendedor": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Convertir a Oportunidad",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append or update row in sheet": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odoo - Config": {
+      "main": [
+        [
+          {
+            "node": "Odoo - Autenticar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "[VERSION ID]",
+  "meta": {},
+  "nodeGroups": [],
+  "id": "[WORKFLOW ID]",
+  "tags": []
+}
